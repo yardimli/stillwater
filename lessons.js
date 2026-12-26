@@ -19,11 +19,29 @@ function landscapeLesson(scene,stage,draw,color){
    }
   }
   function cluster(x,y,w,h,n,c){
+   const cloud=phase===0
+   const lean=(random()-.5)*w*.8
    for(let i=0;i<n;i++){
-    const t=i*2.4,d=Math.sqrt(i/n)
-    const a=x+Math.cos(t)*w*d,b=y+Math.sin(t)*h*d
-    const tone=color(a,b).map((v,k)=>Math.round(.55*c[k]+.45*v))
-    line(a-5,b+4,a+6,b-3,6+random()*6,tone,random()*6-3)
+    const offset=(i%2?1:-1)*i/n
+    const a=x+offset*w,b=y-h*Math.sqrt(1-offset*offset)
+    const tone=color(a,y).map((v,k)=>Math.round(.55*c[k]+.45*v))
+    if(cloud){
+     const reach=w*(.67+random()*.4),v=y+h*offset*.77
+     const shift=(random()-.5)*w*.85
+     draw(id,x-reach+shift,v+random()*9,x+reach+shift,v-random()*6,
+      6+random()*3,tone,-h*(.08+random()*.49),phase,'mist')
+    }else{
+     if(i<n*.52){
+      const level=y+h*(random()-.43)
+      draw(id,x-w*(.6+random()*.45),level+7,x+w*.89,level-3,8,tone,
+       -h*(.24+random()*.46),phase,'mist')
+     }else{
+      const top=a+lean,base=x+random()*w*.6-w*.3
+      const tip=b+random()*h*.67
+      draw(id,top,tip,base,y+h*(.47+random()*.4),5+random()*4,tone,
+       -offset*w*.25,phase,'bough')
+     }
+    }
    }
   }
   apply(line,cluster,wash)

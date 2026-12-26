@@ -15,6 +15,11 @@ const {chromium}=require('playwright-core')
  p.on('pageerror',console.error);p.on('console',m=>console.log(m.text()))
  const start=Date.now()
  await p.goto(url,{timeout:90000})
+ await p.waitForSelector('#studies button')
+ require('node:assert/strict').equal(await p.locator('#studies button').count(),3)
+ await p.keyboard.press('Space')
+ require('node:assert/strict').ok(await p.evaluate(()=>!plan&&!loading&&!paintMedia&&index===-1))
+ await p.locator('#studies button').first().click()
  await p.waitForFunction(()=>plan&&!loading,null,{timeout:90000})
  console.log('startup ms',Date.now()-start)
  await p.screenshot({path:'studio.png'})
@@ -50,6 +55,14 @@ const {chromium}=require('playwright-core')
  pause()
  const stages=plan.stages
  if(stages.length>4)throw Error('Too many passes')
+ const opening=plan.marks.slice(0,8)
+ if(opening.some(m=>m.len<60))throw Error('Short marks in opening wash')
+ const moving=plan.marks.filter(m=>m.grip.turn!==0)
+ if(!moving.length||moving.length===plan.marks.length)throw Error('Missing grip variation')
+ for(const m of moving.slice(0,50)){
+  const middle=projectGrip(m,m.grip,.5),end=projectGrip(m,m.grip,1)
+  if(Math.abs(middle.angle-end.angle)<.05||end.pressure>=middle.pressure)throw Error('No rolling release')
+ }
  const visited=new Set()
  console.log('Paint loads',plan.loads.length, 'duration',Math.round(plan.duration/1000))
  let prior
@@ -99,6 +112,7 @@ const {chromium}=require('playwright-core')
  for(let col=0;col<=stages.length;col++){
   const x=col*220,y=i*250
   if(col)render(plan.marks.findLast(m=>m.stage===col-1).end)
+  if(!i&&col===1)window.firstLayer=art.toDataURL()
   if(!i&&(col===1||col===2)){
    const patch=ctx.getImageData(130*4,258*4,56,56).data
    let red=0,green=0,blue=0
@@ -133,16 +147,48 @@ const {chromium}=require('playwright-core')
  if(i===2)await p.screenshot({path:'waterfall.png'})
  await p.locator('#art').screenshot({path:'result'+i+'.png'})
  }
+ require('fs').writeFileSync('result-first.png',Buffer.from(await p.evaluate(()=>firstLayer.split(',')[1]),'base64'))
  require('fs').writeFileSync('progress.png',Buffer.from(await p.evaluate(()=>progressSheet.canvas.toDataURL().split(',')[1]),'base64'))
  require('fs').writeFileSync('study.png',Buffer.from(await p.evaluate(()=>study.canvas.toDataURL().split(',')[1]),'base64'))
  const first=await p.evaluate(()=>plan.loads[0].seed)
  await p.click('#restart')
  require('node:assert/strict').notEqual(first,await p.evaluate(()=>plan.loads[0].seed))
  await p.setViewportSize({width:390,height:844})
- await p.locator('#file').setInputFiles('result0.png')
+ await p.reload()
+ await p.evaluate(()=>{
+  window.analysisUpdates=[]
+  new MutationObserver(()=>analysisUpdates.push($('choiceStatus').textContent))
+   .observe($('choiceStatus'),{childList:true})
+ })
+ const picker=p.waitForEvent('filechooser')
+ await p.click('#pickPhoto')
+ await (await picker).setFiles('result0.png')
  await p.waitForFunction(()=>index===3&&!loading,null,{timeout:90000})
  await p.waitForTimeout(850)
  await p.screenshot({path:'mobile.png',fullPage:true})
+ await p.evaluate(()=>{
+  pause()
+  if(!(plannerWorker instanceof Worker)||!analysisUpdates.includes('Finding missing shapes')||
+     !analysisUpdates.some(text=>text.includes('regions')))throw Error('Missing live analysis progress')
+  if(!plan.objects?.length||!document.querySelector('.objectLink'))throw Error('Missing local object masks')
+  for(const stage of [1,2,3,4]){
+   let previous=-1
+   for(const mark of plan.marks.filter(m=>m.stage===stage)){
+    if(!plan.objects[mark.object]||mark.object<previous)throw Error('Scattered object work')
+    previous=mark.object
+   }
+  }
+  if(plan.steps.map(step=>step.id).join()!=='0,1,2,3,4')throw Error('Missing upload stage')
+  const early=plan.marks.filter(m=>m.stage<3).length
+  if(plan.marks.length-early>Math.ceil(early*.4)+Math.ceil(early*.21))throw Error('Too many finishing strokes')
+  if(plan.steps[3].first.start<.4*plan.duration)throw Error('Finishing stages dominate playback')
+  if(!plan.detailErrors.every((e,i,a)=>!i||e<a[i-1]))throw Error('Photo corrections failed')
+  render(plan.duration)
+  const final=art.toDataURL()
+  render(plan.steps[3].first.start)
+  render(plan.duration)
+  if(art.toDataURL()!==final)throw Error('Photo replay changed pixels')
+ })
  require('node:assert/strict').deepEqual(external,[])
  }finally{await b.close()}
 })()

@@ -1,5 +1,5 @@
 // Pigments live on the rim. Working mixes accumulate in the open center.
-const pigments=['fff9e9','ffdb46','db8e25','c04426','8d2333','593023','241f26','223580','3392d6','116054','548031','b5bb43']
+const pigments=['fff9e9','ffdb46','db8e25','c04426','8d2333','593023','070a0d','223580','3392d6','116054','548031','b5bb43']
  .map(hex=>hex.match(/../g).map(v=>parseInt(v,16)))
 const wells=[[150,442],[77,371],[59,282],[73,193],[116,119],[183,69],[266,47],[353,49],[440,78],[511,137],[548,222],[535,306]]
 const pools=[[190,172],[296,132],[409,154],[136,259],[255,224],[366,238],[471,237],[192,335],[311,312],[423,329],[265,410],[363,403]]
@@ -46,15 +46,15 @@ function groupPaint(marks){
  for(let i=0;i<marks.length;){
   const first=marks[i],detail=first.zone!==undefined
   let end=i+1
-  while(end<marks.length&&marks[end].action===first.action&&
-   (detail?end-i<115:difference(first.c,marks[end].c)<900))end++
+  while(end<marks.length&&marks[end].action===first.action&&marks[end].object===first.object&&
+   (detail?end-i<(first.photo?260:115):difference(first.c,marks[end].c)<900))end++
   const chunk=marks.slice(i,end)
   if(!detail)batches.push({chunk,c:chunk[0].c.map((_,k)=>chunk.reduce((v,m)=>v+m.c[k],0)/chunk.length)})
   else{
    // Within one subject, put the larger shapes down before the smaller accents.
    const groups=[]
    for(const m of chunk){
-    let nearest,score=1800
+    let nearest,score=first.photo?840:1800
     for(const g of groups){
      const d=difference(m.c,g.c)
      if(d<score){nearest=g;score=d}
@@ -83,7 +83,7 @@ function loadPaint(p){
    const m=group.chunk[i],cost=charge(m)
    const dip=remaining<.16||remaining<cost*.85
    if(dip){
-    const available=stored.find(item=>item&&difference(item.c,group.c)<380&&item.supply>Math.max(.25,cost))
+    const available=stored.find(item=>item&&difference(item.c,group.c)<(m.photo?195:380)&&item.supply>Math.max(.25,cost))
     let mix=available
     if(!mix){
      const slot=p.loads.length%pools.length

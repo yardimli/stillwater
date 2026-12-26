@@ -1,13 +1,20 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; script-src 'self'; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="connect-src data:; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'">
 <link rel="icon" href="data:,"><title>Stillwater — Painting Studio</title>
 <link rel="stylesheet" href="style.css">
+<body class="choosing">
 <header>
 <div class="brand"><svg viewBox="0 0 40 40" width="39" height="39"><path fill="#234f40" d="M0 27L14 5l5 9 5-12 16 25-14-8-5 5-7-6zM0 30q8-5 19 0t21-1q-6 8-21 4T0 30m6 6q6-2 11 0t15 0q-8 5-16 2z"/></svg>Stillwater</div>
 <button id="upload" data-icon="up">Upload photo</button><input id="file" type="file" accept="image/*" hidden>
 <button id="save" data-icon="down">Save painting</button>
 </header>
+<div id="chooser">
+<h1>Choose a painting</h1>
+<p id="choiceStatus" role="status">Select a guided study or upload your own photo.</p>
+<div id="studies"></div>
+<button id="pickPhoto" data-icon="up">Upload photo</button>
+</div>
 <main>
 <nav id="guide" aria-label="Painting plan">
 <h2>Painting plan</h2>
@@ -16,7 +23,7 @@
 <div id="note"><small id="stepNumber"></small><p id="instruction" aria-live="polite"></p></div>
 </nav>
 <section>
-<div class="bar"><span id="stage"></span><b id="phase">Analyzing image…</b><button id="expand" data-icon="expand" title="Toggle focus mode"></button></div>
+<div class="bar"><span id="stage"></span><b id="phase" role="status"></b><button id="expand" data-icon="expand" title="Toggle focus mode"></button></div>
 <div id="desk"><div id="frame"><canvas id="art"></canvas></div></div>
 <div class="transport"><button id="restart" data-icon="back" title="Restart painting"></button><button id="play" title="Play"></button>
 <input type="range" id="seek" min="0" max="10000" value="0" aria-label="Painting progress"><output id="percent">0%</output>
@@ -32,5 +39,5 @@
 <div id="gauge"><div id="level"></div></div>
 </aside></main>
 <canvas id="brush" width="180" height="670"></canvas>
-<script src="samples.js"></script><script src="lessons.js"></script><script src="planner.js"></script><script src="vendor/brush.js"></script><script src="media.js"></script><script src="brush-model.js"></script><script src="pigment.js"></script><script src="studio.js"></script>
+<script src="samples.js"></script><script src="lessons.js"></script><script src="planner.js"></script><script src="vendor/brush.js"></script><script src="brush-tips.js"></script><script src="media.js"></script><script src="brush-model.js"></script><script src="pigment.js"></script><script src="photo.js"></script><script src="studio.js"></script>
 </html>

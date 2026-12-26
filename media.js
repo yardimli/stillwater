@@ -1,19 +1,26 @@
 // Standalone p5.brush draws the pigment masks on a private WebGL2 surface.
 // Pack strokes by size so rendering and rewind never require one GPU read per mark.
-const paintMedia=(()=>{
- const b=window.brush,side=1024
+let paintMedia
+function createPaintMedia(cached){
+ const side=1024;let b
  let surface
+ function initialize(){
+ if(surface)return
+ b=globalThis.brush
  try{
-  surface=b.createCanvas(side,side,{parent:null})
+  if(typeof document==='undefined'){
+   surface=new OffscreenCanvas(side,side)
+   b.load(surface)
+  }else surface=b.createCanvas(side,side,{parent:null})
  }catch(error){
-  document.getElementById('phase').textContent='Painting requires WebGL 2. Enable hardware acceleration and reload.'
-  throw error
+  throw new Error('Painting requires WebGL 2. Enable hardware acceleration and reload.',{cause:error})
  }
  b.seed(4711);b.noiseSeed(4711)
  b.add('oil',{type:'marker',weight:1,opacity:137,scatter:.07,spacing:.23,markerTip:false,
   pressure:{curve:[.18,.24],min_max:[1,.82]}})
  b.add('dry',{type:'default',weight:.44,scatter:.82,sharpness:.72,grain:.9,opacity:148,
   spacing:.18,pressure:{curve:[.19,.21],min_max:[1.05,.86]}})
+ }
  const buffers=new Map()
  function buffer(w,h){
   const key=2**Math.ceil(Math.log2(Math.max(w,h)))
@@ -73,11 +80,14 @@ const paintMedia=(()=>{
   commit()
  }
  // Pre-render representative tips for fast speculative strokes in the planner.
- const tips=[]
+ const tips=cached||[]
+ if(!cached){
+ initialize()
  for(const r of [2,6,12])for(const len of [2,6,14,32,90,160]){
   for(const curve of [-.45,0,.45])tips.push({r,len,bend:r*curve,seed:tips.length+1})
  }
  batch(tips,2)
+ }
  function stamp(ctx,s,t=1){
   let tile=s.tile,sx=1,sy=1
   if(!tile){
@@ -124,11 +134,20 @@ const paintMedia=(()=>{
      const k=(j*width+i)*4
      if(!rgba[k+3])continue
      const u=i/width,charge=s.before+(s.after-s.before)*u
+     const f=Math.min(1,Math.max(0,.5+(i-width/2)*sx/(2*ratio*s.len)))
+     const end=Math.min(f,1-f)
+     const softness=s.touch==='mist'?.56:s.touch==='bough'?.38:.19
+     const feather=1-softness*Math.max(0,1-end*4)*(1.3-.65*ridge)
+     // Let the outer bristles graze the surface on soft strokes.
+     const lateral=(j+.5-height/2)*sy/ratio-4*f*(1-f)*s.bend
+     const falloff=Math.min(1,Math.abs(lateral)/s.r)
+     const edge=s.touch==='mist'?.83:s.touch==='bough'?.6:s.touch==='wash'?.15:.32
+     const fringe=1-edge*falloff*falloff*(1.22-.44*ridge)
      const stain=stains[Math.max(0,Math.floor(u*samples)-1)]
      const bleed=(.045+.19*(1-charge))*(.35+ridge)
      for(let l=0;l<3;l++)rgba[k+l]=s.c[l]*(1-bleed)+stain[l]*bleed+light
      const drag=tooth<.32*(1-charge)?.43+.36*row()+.17*Math.sin(i*.09+j):1
-     rgba[k+3]*=Math.min(.99,.44+.86*charge)*drag*(.86+.14*row())
+     rgba[k+3]*=fringe*feather*Math.min(.99,.44+.86*charge)*drag*(.86+.14*row())
     }
    }
    const wet=sheet(width,height,true)
@@ -140,8 +159,9 @@ const paintMedia=(()=>{
  }
  function prepare(marks){
   // Fine dabs use the same library tips as planning. Render large curves individually.
+  initialize()
   b.seed(marks[0].seed)
   batch(marks.filter(m=>m.zone===undefined),2)
  }
- return {prepare,stamp}
-})()
+ return {prepare,stamp,tips}
+}

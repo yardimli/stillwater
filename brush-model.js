@@ -18,45 +18,62 @@ function grip(s){
  const pressure=Math.min(1,.43+.57*s.r/halfWidth)
  const wide=halfWidth*(.55+.45*pressure)
  const thin=halfDepth*(.62+.38*pressure)
- // Project the two axes of the actual bristle patch into canvas space.
+ const hand={yaw,angle,pressure,wide,thin}
+ // Keep level pulls steady. Follow a bend with the wrist and roll off the
+ // outside edge on release, rather than twisting every mark identically.
+ const rnd=randomSource(s.seed)
+ const curve=Math.atan2(2*s.bend,s.len)
+ const soft=s.touch==='bough'||s.touch==='mist'
+ const articulated=s.touch!=='wash'&&(soft||Math.abs(curve)>.17||s.len>12&&rnd()<.48)
+ hand.follow=articulated?(.46+.37*rnd())*curve:0
+ hand.turn=articulated?(soft?1:.52)*(.5+rnd()*.58)*Math.sign(s.bend||1):0
+ hand.entry=soft?.24+rnd()*.25:s.len>60?.92:.43+rnd()*.38
+ hand.exit=soft?.13+rnd()*.29:s.len>60?.8:.17+rnd()*.45
+ hand.attack=soft?.28:.08+rnd()*.13
+ hand.release=soft?.43:.14+rnd()*.2
+ hand.radius=projectGrip(s,hand,.5).radius
+ return hand
+}
+function projectGrip(s,g,t){
+ const smooth=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)}
+ const enter=1-smooth(t/g.attack),lift=1-smooth((1-t)/g.release)
+ const contact=1-enter*(1-g.entry)-lift*(1-g.exit)
+ const yaw=g.yaw+g.follow*(1-2*t)
+ const angle=g.angle+g.turn*(lift-.43*enter+.13*Math.sin(t*2*Math.PI))
+ const wide=g.wide*contact,thin=g.thin*Math.sqrt(contact)
+ const {elevation}=flatBrush
  const cs=Math.cos(angle),sn=Math.sin(angle),cy=Math.cos(yaw),sy=Math.sin(yaw)
  const x=wide*(cs*cy-sn*elevation*sy),y=wide*(cs*sy+sn*elevation*cy)
  const z=thin*(-sn*cy-cs*elevation*sy),w=thin*(-sn*sy+cs*elevation*cy)
  const radius=Math.hypot(x*s.v-y*s.u,z*s.v-w*s.u)
- return {yaw,angle,x,y,z,w,radius,pressure}
+ return {yaw,angle,x,y,z,w,radius,pressure:g.pressure*contact}
 }
 
-// Sweep the projected nib along the traveled portion of the curve. Clipping
-// occurs in canvas space, independently of the texture and the display zoom.
+// Connect the two projected contact ellipses at each interval. Taking the
+// outer support of both ends accounts for changing orientation and pressure.
+const normals=Array.from({length:20},(_,k)=>[Math.cos(k*Math.PI/10),Math.sin(k*Math.PI/10)])
 function footprint(s,t){
  if(t===1&&s.contactPath)return s.contactPath
- const g=s.grip,path=new Path2D()
- const ring=[]
- for(let k=0;k<16;k++){
-  const a=k*Math.PI/8
-  ring.push([g.x*Math.cos(a)+g.z*Math.sin(a),g.y*Math.cos(a)+g.w*Math.sin(a)])
+ const path=new Path2D()
+ const count=Math.min(40,Math.ceil(7+Math.sqrt(Math.abs(s.bend)*10)+s.len/10))
+ function outline(time){
+  const [cx,cy]=point(s,time),g=projectGrip(s,s.grip,time)
+  return normals.map(([u,v])=>{
+   const a=u*g.x+v*g.y,b=u*g.z+v*g.w
+   const d=Math.hypot(a,b)
+   return [cx+(g.x*a+g.z*b)/d,cy+(g.y*a+g.w*b)/d,u*cx+v*cy+d]
+  })
  }
- const steps=Math.max(1,Math.ceil(Math.sqrt(Math.abs(s.bend)*6)*t))
- let [x,y]=point(s,0)
- for(let j=1;j<=steps;j++){
-  const [u,v]=point(s,t*j/steps)
-  // Supporting vertices on the two sides of the sweep.
-  let start=0,max=-Infinity
-  for(let i=0;i<16;i++){
-   const d=(u-x)*ring[i][1]-(v-y)*ring[i][0]
-   if(d>max){max=d;start=i}
-  }
-  for(let i=0;i<=8;i++){
-   const [a,b]=ring[(start+i)%16]
-   if(!i)path.moveTo(x+a,y+b)
-   else path.lineTo(x+a,y+b)
-  }
-  for(let i=8;i<=16;i++){
-   const [a,b]=ring[(start+i)%16]
-   path.lineTo(u+a,v+b)
+ let prev=outline(0)
+ for(let j=1;j<=Math.ceil(count*t);j++){
+  const next=outline(Math.min(t,j/count))
+  for(let k=0;k<normals.length;k++){
+   const p=prev[k][2]>next[k][2]?prev[k]:next[k]
+   if(k===0)path.moveTo(p[0],p[1])
+   else path.lineTo(p[0],p[1])
   }
   path.closePath()
-  x=u;y=v
+  prev=next
  }
  if(t===1)s.contactPath=path
  return path

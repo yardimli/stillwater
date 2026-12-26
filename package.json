@@ -5,6 +5,7 @@
     "test": "node test.cjs"
   },
   "devDependencies": {
+    "onnxruntime-web": "1.17.3",
     "playwright-core": "1.66.1"
   },
   "dependencies": {

@@ -26,7 +26,6 @@ function blob(ctx,x,y,c,seed){
  }
 }
 const board=sheet(600,510),residue=sheet(600,510)
-drawBoard(board)
 let mixed=0,activePlan,tipKey
 function paletteState(s,progress){
  const load=s.load
@@ -41,13 +40,13 @@ function paletteState(s,progress){
  deposit(pal,load,progress)
 }
 const art=$('art'),ctx=art.getContext('2d',{willReadFrequently:true})
-let animation,initialPreview=false,plan,index=0,time=0,cursor=0,playing=false,last=0,loading=false,partial=null,shown
+let animation,initialPreview=false,plan,index=-1,time=0,cursor=0,playing=false,last=0,loading=false,partial=null,shown
 const instructions=[
  [
   ['Blue sky','Sweep pale blue across the top. Let the strokes overlap and leave the horizon warm.'],
   ['Light in the clearing','Pull pale ochre in from each side. Leave a pool of yellow light in the middle.'],
   ['Meadow','Sweep green right across the lower third. Slope the two banks toward the clearing.'],
-  ['Left treetops','Tap three olive silhouettes into the sky. Step the crowns down toward the clearing.'],
+  ['Left treetops','Sweep an olive arch up from the shaded side. Break its crest with lighter flicks toward the clearing.'],
   ['Right treetops','Raise a taller crown on the right. Keep a ribbon of blue sky between the trees.'],
   ['Misty tree line','Scumble soft brown shadows beneath the crowns. Keep the middle lighter than the sides.'],
   ['Pond','Start with the wide blue pool. Use shorter horizontal strokes as the water winds into the distance.'],
@@ -73,9 +72,9 @@ const instructions=[
   ['Inlet light','Draw the warm strip where the banks meet. Keep these distant marks short and light.']
  ],
  null,null,
- ['Establish the largest areas of light and color.','Follow the contours of the lighter shapes in the upper half.','Connect the middle tones across the lower shapes.','Define the darkest edges and the light beside them.']
+ ['Establish the largest areas of light and color.','Follow the contours of the shapes in the upper half.','Connect the middle tones across the lower shapes.','Fill gaps in the main shapes and follow their contours.','Define the darkest edges and the light beside them.']
 ]
-let activeAction
+let activeObject,activeAction
 function buildGuide(p,scene){
  activeAction=-1
  p.steps=(p.instructions??instructions[scene]).map((entry,id)=>{
@@ -83,33 +82,54 @@ function buildGuide(p,scene){
   const first=p.marks.find(m=>m.action===id)
   return {id,title,detail,first}
  }).filter(step=>step.first)
- $('steps').replaceChildren(...p.steps.map((step,i)=>{
+ $('steps').replaceChildren(...p.steps.flatMap((step,i)=>{
   const button=document.createElement('button')
   button.innerHTML='<span>'+(i+1)+'</span>'+step.title
   step.end=p.steps[i+1]?.first.start??p.duration
   button.onclick=()=>{pause();initialPreview=false;render(step.first.start)}
-  return button
+  const items=[button]
+  for(const obj of p.objects??[]){
+   if(obj.stage!==step.id)continue
+   const first=p.marks.find(m=>m.stage===step.id&&m.object===obj.id)
+   if(!first)continue
+   const link=document.createElement('button')
+   link.className='objectLink'
+   link.dataset.object=obj.id
+   link.textContent=obj.title
+   link.onclick=()=>{pause();render(first.start)}
+   items.push(link)
+  }
+  return items
  }))
 }
 function updateGuide(s){
  const id=s?.action??Infinity
- if(activeAction===id)return
+ const obj=s&&s.stage<=2?plan.objects?.[s.object]:null
+ if(activeAction===id&&activeObject===obj)return
+ activeObject=obj
  activeAction=id
  const i=plan.steps.findIndex(step=>step.id===id)
- Array.from($('steps').children).forEach((button,j)=>{
+ const list=$('steps')
+ const stages=list.querySelectorAll('button:not(.objectLink)')
+ stages.forEach((button,j)=>{
   const done=!s||j<i
   button.classList.toggle('done',done)
   button.firstChild.textContent=done?'✓':j+1
   if(i===j)button.setAttribute('aria-current','step')
   else button.removeAttribute('aria-current')
  })
- const list=$('steps')
- const item=list.children[i]
+ for(const link of list.querySelectorAll('.objectLink')){
+  link.classList.toggle('current',Number(link.dataset.object)===obj?.id)
+ }
+ const item=list.querySelector('.objectLink.current')??stages[i]
  if(item&&list.scrollHeight>list.clientHeight){
   list.scrollTop=item.offsetTop-list.clientHeight*.4
  }
  $('stepNumber').textContent=s?'Step '+(i+1)+' of '+plan.steps.length:'Finished'
- $('instruction').textContent=s?plan.steps[i].detail:'Painting complete. Select a step to revisit it.'
+ if(obj&&s.stage<=2){
+  $('stepNumber').textContent+=' · '+obj.title
+ }
+ $('instruction').textContent=obj&&s.stage<=2?obj.cue:s?plan.steps[i].detail:'Painting complete. Select a step to revisit it.'
 }
 function schedule(p){
  let end=0
@@ -179,13 +199,13 @@ function pose(s){
  const holding=blend<.8?prev?.load:load
  const fill=blend<.8?(prev?.after||0):s.before+(s.after-s.before)*down
  const c=holding?.c||[175,134,85]
- // Turn the unloaded wrist in transit. Contact holds a single grip.
+ // Both the visible ferrule and the paint use the same instantaneous grip.
  const rest={angle:0,yaw:32*radians}
- const from=prev?.grip||rest
+ const from=prev?projectGrip(prev,prev.grip,1):rest
  const phase=s.dip?(t<.2?t/.2:(t-.74)/.26):t
  const progress=Math.min(1,Math.max(0,phase))
  const turn=progress*progress*(3-2*progress)
- const aGrip=s.dip&&t>=.2?rest:from,bGrip=s.dip&&t<.2?rest:s.grip
+ const aGrip=s.dip&&t>=.2?rest:from,bGrip=s.dip&&t<.2?rest:projectGrip(s,s.grip,down)
  const roll=aGrip.angle+shortest(2*(bGrip.angle-aGrip.angle))*.5*turn
  const yaw=aGrip.yaw+(bGrip.yaw-aGrip.yaw)*turn
  const key=(holding?.seed||0)+'/'+Math.round(fill*6)+'/'+Math.round(roll*90)
@@ -248,17 +268,87 @@ function toggle(){
  playing=true;$('play').title='Pause';icon($('play'),'Pause')
  last=performance.now();animation=requestAnimationFrame(tick)
 }
+let plannerWorker,atlasPages
+async function planImage(img,scene,report){
+ if(!paintMedia){
+  report('Preparing brush textures')
+  atlasPages=await Promise.all(brushAtlas.pages.map(async src=>{
+   const page=new Image()
+   page.src=src
+   await page.decode()
+   const ctx=sheet(page.width,page.height,true)
+   ctx.drawImage(page,0,0)
+   return ctx
+  }))
+  const tips=structuredClone(brushAtlas.tips)
+  for(const {tile} of tips)tile.page=atlasPages[tile.page].canvas
+  paintMedia=createPaintMedia(tips)
+  drawBoard(board)
+ }
+ // Chrome blocks sibling worker URLs on file://. Use a local bundle there.
+ if(location.protocol==='file:'&&!globalThis.offlinePlanner){
+  await new Promise((resolve,reject)=>{
+   const script=document.createElement('script')
+   script.src='offline-planner.js'
+   script.onload=resolve
+   script.onerror=()=>reject(new Error('Could not load offline planner'))
+   document.head.append(script)
+  })
+ }
+ let assets
+ if(scene===3&&location.protocol==='file:'&&(!plannerWorker||!plannerWorker.hasModel)){
+  if(!globalThis.sceneAssets){
+   await new Promise((resolve,reject)=>{
+    const script=document.createElement('script')
+    script.src='vendor/scene.js'
+    script.onload=resolve
+    script.onerror=()=>reject(new Error('Missing scene model'))
+    document.head.append(script)
+   })
+  }
+  assets=globalThis.sceneAssets
+ }
+ const image=await createImageBitmap(img)
+ return new Promise((resolve,reject)=>{
+  const atlas=plannerWorker?null:{
+   tips:brushAtlas.tips,
+   pages:atlasPages.map(ctx=>ctx.getImageData(0,0,ctx.canvas.width,ctx.canvas.height))
+  }
+  if(!plannerWorker&&location.protocol==='file:'){
+   const url=URL.createObjectURL(new Blob([globalThis.offlinePlanner],{type:'text/javascript'}))
+   try{plannerWorker=new Worker(url)}finally{URL.revokeObjectURL(url)}
+  }
+  plannerWorker??=new Worker('analysis-worker.js')
+  const fail=message=>{
+   plannerWorker.terminate()
+   plannerWorker=null
+   reject(new Error(message))
+  }
+  plannerWorker.onerror=e=>fail(e.message)
+  plannerWorker.onmessageerror=()=>fail('Could not read the painting plan')
+  plannerWorker.onmessage=({data})=>{
+   if(data.status)report(data.status)
+   else if(data.error)fail(data.error)
+   else resolve(data.result)
+  }
+  plannerWorker.postMessage({image,scene,atlas,assets},[image])
+  if(assets)plannerWorker.hasModel=true
+ })
+}
 async function load(i,preview=false){
  if(loading)return
  loading=true;pause()
  const img=new Image();img.src=urls[i]
- $('phase').textContent='Analyzing image…'
+ const status=plan?$('phase'):$('choiceStatus')
+ status.classList.add('analyzing')
+ status.textContent='Analyzing '+samples[i][0]+'…'
+ document.querySelector('main').inert=true
+ $('studies').inert=true
+ $('pickPhoto').disabled=true
+ $('upload').disabled=true
  try{
   await img.decode()
-  await new Promise(resolve=>setTimeout(resolve,35))
-  const p=analyze(img,i)
-  loadPaint(p)
-  paintMedia.prepare(p.marks)
+  const p=await planImage(img,i,message=>{status.textContent=message})
   schedule(p)
   index=i;plan=p;cursor=0;partial=null
   art.width=p.w*4;art.height=p.h*4;ctx.scale(4,4);blank(ctx)
@@ -269,6 +359,7 @@ async function load(i,preview=false){
    const b=document.createElement('button');b.title=name;b.setAttribute('aria-label',name)
    b.className=i===j?'active':'';b.onclick=()=>load(j);return b
   }))
+  document.body.classList.remove('choosing')
   buildGuide(p,i)
   fit()
   const start=p.marks.find(m=>m.stage===3&&m.x>p.w*.27&&m.x<p.w*.76&&m.y>p.h*.36&&m.y<p.h*.88)
@@ -276,15 +367,26 @@ async function load(i,preview=false){
   loading=false;initialPreview=preview
   if(!preview)toggle()
   else {$('play').title='Play from start';$('play').setAttribute('aria-label','Play from start')}
- }catch(e){console.error(e);loading=false;$('phase').textContent='Could not open image. Try a JPEG or PNG.'}
+ }catch(e){console.error(e);loading=false
+  status.textContent=e.message?.includes('WebGL 2')?e.message:'Could not open image. Try a JPEG or PNG.'
+ }finally{
+  status.classList.remove('analyzing')
+  document.querySelector('main').inert=false
+  $('studies').inert=false
+  $('pickPhoto').disabled=false
+  $('upload').disabled=false
+ }
 }
 $('prev').onclick=()=>load((index+samples.length-1)%samples.length)
 $('next').onclick=()=>load((index+1)%samples.length)
 $('play').onclick=toggle
 function freshRun(){
  pause()
+ // Keep each prepared mask on its original path. Paint loads, pressure,
+ // bleed and wrist angles still change on every restart.
+ const tiles=plan.marks.map(m=>m.tile)
  loadPaint(plan)
- paintMedia.prepare(plan.marks)
+ plan.marks.forEach((m,i)=>{if(tiles[i])m.tile=tiles[i]})
  schedule(plan)
  mixed=0;activePlan=null;shown=null;initialPreview=false
  buildGuide(plan,index)
@@ -306,7 +408,14 @@ $('save').onclick=()=>{
  const a=document.createElement('a')
  a.href=art.toDataURL();a.download=samples[index][0]+' - Stillwater.png';a.click()
 }
-window.onresize=()=>{fit();render(time)}
+window.onresize=()=>{fit();if(!loading)render(time)}
 window.onscroll=()=>{if(plan?.marks[cursor])pose(plan.marks[cursor])}
 window.onkeydown=e=>{if(e.code==='Space'&&e.target===document.body){e.preventDefault();toggle()}}
-load(0,true)
+$('pickPhoto').onclick=$('upload').onclick
+samples.forEach(([name],i)=>{
+ const button=document.createElement('button'),image=new Image()
+ image.src=urls[i];image.alt=''
+ button.append(image,name)
+ button.onclick=()=>load(i,true)
+ $('studies').append(button)
+})
