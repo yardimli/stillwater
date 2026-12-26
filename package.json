@@ -1,0 +1,13 @@
+{
+  "name": "stillwater",
+  "private": true,
+  "scripts": {
+    "test": "node test.cjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  },
+  "dependencies": {
+    "p5.brush": "3.3.2"
+  }
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Painting Study"
+  short_description: "Analyze reference images and review Stillwater brush passes"
+  default_prompt: "Use $painting-study to break down this landscape and check the planned brush passes."
